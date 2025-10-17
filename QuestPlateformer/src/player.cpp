@@ -1,85 +1,133 @@
 #include "player.h"
 #include "Collision.h"
+#include <SFML/System.hpp>
 
-// Constructeur de l'objet Player
-Player::Player(int x, int y)
+// ======================
+// Constructeurs
+// ======================
+Player::Player() : positionX(0), positionY(0) {}
+
+Player::Player(int x, int y) : positionX(x), positionY(y)
 {
-    // J'affecte à mon joueur une position X et Y sur la fenêtre.
-    this->positionX = x;
-    this->positionY = y;
-
-    // Je charge une texture et je mets la texture dans le sprite pour pouvoir l'utiliser à l'écran
+    // Chargement de la texture
     if (!texture.loadFromFile("../ressources/graphics/deadpool.png"))
-        std::cout << "Erreur durant le chargement du spritesheet du player." << std::endl;
+        std::cerr << "Erreur durant le chargement du spritesheet du player." << std::endl;
     else
-    {
         sprite.setTexture(texture);
-        sprite.setTextureRect(sf::IntRect(PLAYER_HEIGHT, PLAYER_WIDTH * 2.4, PLAYER_WIDTH, PLAYER_HEIGHT));
-    }
 
-    // Chargement des fichiers audio
+    sprite.setTextureRect(sf::IntRect(PLAYER_HEIGHT, PLAYER_WIDTH * 2.4, PLAYER_WIDTH, PLAYER_HEIGHT));
+
+    // Sons
     if (!soundDeath.openFromFile("../ressources/songs/deathSound.ogg"))
-        std::cout << "Erreur lors du chargement du son de mort" << std::endl;
+        std::cerr << "Erreur lors du chargement du son de mort" << std::endl;
     soundDeath.setVolume(10.f);
 
     if (!soundCoin.openFromFile("../ressources/songs/coin.ogg"))
-        std::cout << "Erreur lors du chargement du son de pièce" << std::endl;
+        std::cerr << "Erreur lors du chargement du son de pièce" << std::endl;
     soundCoin.setVolume(10.f);
 }
 
-Player::~Player()
+Player::~Player() {}
+
+// ======================
+// Getters / Setters
+// ======================
+void Player::setLife(int newLife) { life = newLife; }
+int Player::getLife() const { return life; }
+
+void Player::setPlayerAtStart(Map& map)
 {
-    // destructeur
+    positionX = map.getStartX();
+    positionY = map.getStartY();
 }
 
-/*
-    =================
-    Getters & Setters
-    =================
-*/
-void Player::setLife(int newLife) { this->life = newLife; }
-int Player::getLife() { return life; }
-
-void Player::setPlayerAtStart(Map map)
-{
-    this->positionX = map.getStartX();
-    this->positionY = map.getStartY();
-}
-
+// ======================
+// Mort du joueur
+// ======================
 void Player::isDead(Map& map, bool& flagEndGame, bool& flagInGame)
 {
-    sf::sleep(sf::milliseconds(750));
+    soundDeath.stop();
+    soundDeath.play();
 
-    if(life > 1)
-    {
-        life--;
-        sprite.setTextureRect(sf::IntRect(1 * PLAYER_HEIGHT, PLAYER_WIDTH * 2.4, PLAYER_WIDTH, PLAYER_HEIGHT));
-        setPlayerAtStart(map);
-    }
-    else
-    {
-        flagEndGame = true;
-        flagInGame = false;
+    isDying = true;
+    deathClock.restart();
+    life--;
 
-        map.resetGame();
-        setLife(3);
-        setPlayerAtStart(map);
-    }
+    // initialiser la frame de départ
+    sprite.setTextureRect(sf::IntRect(0, PLAYER_WIDTH * 3.6, PLAYER_WIDTH, PLAYER_HEIGHT));
+
+    deathOffsetY = 0.f;
+    deathShakeRight = true;
 }
 
-void Player::draw(sf::RenderWindow& window, Map map)
+void Player::draw(sf::RenderWindow& window) const
 {
     window.draw(sprite);
 }
 
-void Player::update(Map& map, bool& flagInGame, const int* level, FireballContainer& fireballContainer, CoinContainer& coinContainer, bool& flagEndGame, bool& flagGameOver, bool& flagPause)
+void Player::update(Map& map, bool& flagInGame, const int* level,
+                    FireballContainer& fireballContainer, CoinContainer& coinContainer,
+                    bool& flagEndGame, bool& flagGameOver, bool& flagPause)
 {
+    if (isDying)
+    {
+        sf::Time elapsed = deathClock.getElapsedTime();
+
+        int deathFrame = static_cast<int>(elapsed.asMilliseconds() / 250);
+        if (deathFrame > 2) deathFrame = 2;
+        sprite.setTextureRect(sf::IntRect(deathFrame * PLAYER_HEIGHT, PLAYER_WIDTH * 3.6, PLAYER_WIDTH, PLAYER_HEIGHT));
+
+        if ((elapsed.asMilliseconds() / 50) % 2 == 0)
+        {
+            deathShakeRight = !deathShakeRight;
+        }
+        float shakeOffsetX = deathShakeRight ? 2.f : -2.f;
+
+        if (elapsed.asMilliseconds() < 500)
+            deathOffsetY += 0.5f;
+
+        sprite.setPosition(static_cast<float>(positionX) + shakeOffsetX,
+                           static_cast<float>(positionY) + deathOffsetY);
+
+        if (elapsed.asMilliseconds() >= 750)
+        {
+            isDying = false;
+            sprite.setColor(sf::Color::White);
+            deathOffsetY = 0.f;
+
+            if (life <= 0)
+            {
+                flagEndGame = true;
+                flagInGame = false;
+                map.resetGame();
+                life = 3;
+            }
+
+            setPlayerAtStart(map);
+            sprite.setTextureRect(sf::IntRect(PLAYER_HEIGHT, PLAYER_WIDTH * 2.4, PLAYER_WIDTH, PLAYER_HEIGHT));
+
+
+            fireballContainer.resetAll();
+            coinContainer.loadConfig(map);
+            coinContainer.resetAll();
+            coinContainer.setLooted(false);
+
+            hasJump = false;
+
+            return;
+        }
+
+        return;
+    }
+
     deplacement(flagInGame, map, level, flagPause);
-    sprite.setPosition(sf::Vector2f(this->positionX, this->positionY));
+    sprite.setPosition(static_cast<float>(positionX), static_cast<float>(positionY));
 
     if (sprite.getGlobalBounds().intersects(map.getVertices().getBounds()))
     {
-        if (level[map.getTileNumber(positionX, positionY, PLAYER_WIDTH, PLAYER_HEIGHT)] == EXIT_TILE && coinContainer.isAllLooted())
+        int tile = level[map.getTileNumber(positionX, positionY, PLAYER_WIDTH, PLAYER_HEIGHT)];
+
+        if (tile == EXIT_TILE && coinContainer.isAllLooted())
         {
             map.changeToNextLevel(flagEndGame, flagInGame);
             setPlayerAtStart(map);
@@ -87,38 +135,31 @@ void Player::update(Map& map, bool& flagInGame, const int* level, FireballContai
             coinContainer.loadConfig(map);
             coinContainer.resetAll();
             coinContainer.setLooted(false);
-            if(flagEndGame)
+
+            if (flagEndGame)
                 life = 3;
         }
 
-        if ((level[map.getTileNumber(positionX, positionY, PLAYER_WIDTH, PLAYER_HEIGHT)]) == TILE_KILL)
+        if (tile == TILE_KILL)
         {
-            soundDeath.stop();
-            soundDeath.play();
             isDead(map, flagEndGame, flagInGame);
-            fireballContainer.resetAll();
-            coinContainer.loadConfig(map);
-            coinContainer.resetAll();
+            return;
         }
     }
 
-    for(int i = 0; i <= fireballContainer.getNbFireball(); i++)
+    for (int i = 0; i < fireballContainer.getNbFireball(); i++)
     {
         if (Collision::PixelPerfectTest(sprite, fireballContainer.getOneFireball(i).getSprite()))
         {
-            soundDeath.stop();
-            soundDeath.play();
             isDead(map, flagEndGame, flagInGame);
-            fireballContainer.resetAll();
-            coinContainer.loadConfig(map);
-            coinContainer.resetAll();
-            hasJump = false;
+            return;
         }
     }
 
-    for(int i = 0; i <= coinContainer.getNbCoin(); i++)
+    for (int i = 0; i < coinContainer.getNbCoin(); i++)
     {
-        if(Collision::PixelPerfectTest(sprite, coinContainer.getOneCoin(i)) && coinContainer.getThisCoin(i).getDisplay())
+        if (Collision::PixelPerfectTest(sprite, coinContainer.getOneCoin(i)) &&
+            coinContainer.getThisCoin(i).getDisplay())
         {
             soundCoin.stop();
             soundCoin.play();
@@ -129,91 +170,111 @@ void Player::update(Map& map, bool& flagInGame, const int* level, FireballContai
 
 void Player::deplacement(bool& flagInGame, Map& map, const int* level, bool& flagPause)
 {
-    if(hasJump && !lockUp)
+    if (isDying)
     {
-        this->positionY -= velocityY * 0.7;
-        if(fromHeight - this->positionY >= MAX_HEIGHT_JUMP)
+        return;
+    }
+
+    bool moving = false;
+
+    if (hasJump && !lockUp)
+    {
+        positionY -= velocityY * 0.7f;
+        if (fromHeight - positionY >= MAX_HEIGHT_JUMP)
             isTopOfJump = true;
     }
 
-    if(sf::Keyboard::isKeyPressed(sf::Keyboard::Left) && !lockLeft)
+    if (sf::Keyboard::isKeyPressed(sf::Keyboard::Left) && !lockLeft)
     {
-        positionX -= MOVESPEED;
-        sprite.setTextureRect(sf::IntRect(counterWalking * PLAYER_HEIGHT, PLAYER_WIDTH * 1.2, PLAYER_WIDTH, PLAYER_HEIGHT));
-        if(!hasJump)
-        {
-            timee++;
-            if(timee == 5)
-            {
-                counterWalking++;
-                timee = 0;
-            }
-        }
+        positionX -= MOVE_SPEED;
+        moving = true;
+        directionRight = false;
     }
-
-    if(sf::Keyboard::isKeyPressed(sf::Keyboard::Right) && !lockRight)
+    if (sf::Keyboard::isKeyPressed(sf::Keyboard::Right) && !lockRight)
     {
-        positionX += MOVESPEED;
-        sprite.setTextureRect(sf::IntRect(counterWalking * PLAYER_HEIGHT, PLAYER_WIDTH * 2.4, PLAYER_WIDTH, PLAYER_HEIGHT));
-        if(!hasJump)
-        {
-            timee++;
-            if(timee == 5)
-            {
-                counterWalking++;
-                timee = 0;
-            }
-        }
+        positionX += MOVE_SPEED;
+        moving = true;
+        directionRight = true;
     }
-
-    if(sf::Keyboard::isKeyPressed(sf::Keyboard::Up) && !lockUp && canJump)
+    if (sf::Keyboard::isKeyPressed(sf::Keyboard::Up) && canJump && !lockUp)
     {
         hasJump = true;
-        isTopOfJump = false;
-        fromHeight = this->positionY;
+        fromHeight = positionY;
         canJump = false;
+        isTopOfJump = false;
     }
-
-    if(sf::Keyboard::isKeyPressed(sf::Keyboard::Escape))
+    if (sf::Keyboard::isKeyPressed(sf::Keyboard::Escape))
     {
         flagInGame = false;
         flagPause = true;
     }
 
-    if(counterWalking == 3)
-        counterWalking = 0;
-
     if (sprite.getGlobalBounds().intersects(map.getVertices().getBounds()))
     {
-        if ((level[map.getTileNumber(positionX + 20, positionY, PLAYER_WIDTH, PLAYER_HEIGHT)] == WALL_TILE) || positionX >= 780)
-            lockRight = true;
-        else
-            lockRight = false;
-
-        if ((level[map.getTileNumber(positionX - 20, positionY, PLAYER_WIDTH, PLAYER_HEIGHT)] == WALL_TILE) || positionX <= -5)
-            lockLeft = true;
-        else
-            lockLeft = false;
+        lockRight = level[map.getTileNumber(positionX + 20, positionY, PLAYER_WIDTH, PLAYER_HEIGHT)] == WALL_TILE || positionX >= 780;
+        lockLeft  = level[map.getTileNumber(positionX - 20, positionY, PLAYER_WIDTH, PLAYER_HEIGHT)] == WALL_TILE || positionX <= -5;
 
         if (level[map.getTileNumber(positionX, positionY + 25, PLAYER_WIDTH, PLAYER_HEIGHT)] == WALL_TILE)
         {
-            lockDown = true;
             canJump = true;
             isTopOfJump = false;
         }
-        else if(isTopOfJump || !hasJump)
+        else if (isTopOfJump || !hasJump)
         {
-            lockDown = false;
-            this->positionY += velocityY * 0.5;
+            positionY += velocityY * 0.5f;
             hasJump = false;
         }
 
-        if ((level[map.getTileNumber(positionX, positionY - 25, PLAYER_WIDTH, PLAYER_HEIGHT)] == WALL_TILE) || positionY >= 455)
-        {
-            lockUp = true;
-            isTopOfJump = true;
-        }
-        else
-            lockUp = false;
+        lockUp = level[map.getTileNumber(positionX, positionY - 25, PLAYER_WIDTH, PLAYER_HEIGHT)] == WALL_TILE || positionY >= 455;
+        if (lockUp) isTopOfJump = true;
+    }
+
+    if (hasJump && !isTopOfJump)
+        state = PlayerState::Jumping;
+    else if (!hasJump && positionY < fromHeight)
+        state = PlayerState::Falling;
+    else if (moving)
+        state = PlayerState::Walking;
+    else
+        state = PlayerState::Idle;
+
+    updateAnimation();
+}
+
+
+void Player::updateAnimation()
+{
+    float frameTime = 0.15f; // 150ms par frame
+
+    if (animationClock.getElapsedTime().asSeconds() >= frameTime)
+    {
+        animationClock.restart();
+        animationFrame = (animationFrame + 1) % 3; // 3 frames max
+    }
+
+    switch(state)
+    {
+        case PlayerState::Idle:
+            sprite.setTextureRect(sf::IntRect(0, PLAYER_WIDTH * 2.4, PLAYER_WIDTH, PLAYER_HEIGHT));
+            break;
+
+        case PlayerState::Walking:
+            sprite.setTextureRect(sf::IntRect(animationFrame * PLAYER_HEIGHT,
+                                              directionRight ? PLAYER_WIDTH * 2.4 : PLAYER_WIDTH * 1.2,
+                                              PLAYER_WIDTH, PLAYER_HEIGHT));
+            break;
+
+        case PlayerState::Jumping:
+            sprite.setTextureRect(sf::IntRect(0, PLAYER_WIDTH * 4.8, PLAYER_WIDTH, PLAYER_HEIGHT));
+            break;
+
+        case PlayerState::Falling:
+            sprite.setTextureRect(sf::IntRect(PLAYER_HEIGHT, PLAYER_WIDTH * 4.8, PLAYER_WIDTH, PLAYER_HEIGHT));
+            break;
+
+        case PlayerState::Dead:
+            // géré séparément par update() pour animation de mort
+            break;
     }
 }
+

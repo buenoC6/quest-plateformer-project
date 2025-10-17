@@ -56,7 +56,7 @@ void EndGame::draw(sf::RenderWindow& window, sf::Text chrono)
     }
 }
 
-void EndGame::update(sf::Event& event, bool& flagInGame, sf::RenderWindow& window, bool& flagEndGame)
+void EndGame::update(const sf::Event& event, bool& flagInGame, sf::RenderWindow& window, bool& flagEndGame)
 {
     if (!flagInGame) {
         switch (event.key.code) {

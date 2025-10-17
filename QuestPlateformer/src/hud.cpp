@@ -3,31 +3,63 @@
 HudLayer::HudLayer()
 {
     if(!font.loadFromFile("../ressources/police/arial.ttf"))
-        std::cout<<"Erreur chargement font HUD"<<std::endl;
+        std::cout << "Erreur chargement font HUD" << std::endl;
 
+    // Texte pour la vie et le niveau
     lifeDisplayed.setFont(font);
     lifeDisplayed.setFillColor(sf::Color::White);
-    lifeDisplayed.setPosition(sf::Vector2f(20,10));
+    lifeDisplayed.setPosition(20.f, 10.f);
     lifeDisplayed.setCharacterSize(25);
 
+    // Texte pour le chrono
     timeDisplayed.setFont(font);
     timeDisplayed.setFillColor(sf::Color::White);
-    timeDisplayed.setPosition(sf::Vector2f(650,10));
+    timeDisplayed.setPosition(650.f, 10.f);
     timeDisplayed.setCharacterSize(25);
+
+    // Texte pour les FPS
+    fpsDisplayed.setFont(font);
+    fpsDisplayed.setFillColor(sf::Color::Yellow);
+    fpsDisplayed.setPosition(20.f, 40.f);
+    fpsDisplayed.setCharacterSize(20);
+
+    // Initialisation des compteurs FPS
+    frameCount = 0;
+    currentFPS = 0.f;
 
 }
 
 HudLayer::~HudLayer(){}//Destructeur
 
-void HudLayer::restartChrono(){clock.restart();}//Permet de restart le chrono pour chaque game
-
-void HudLayer::draw(sf::RenderWindow& window, Map map , Player& player) //Dessine mon affichage tete haute au dessus de ma map pour obtenir les informations joueurs
+void HudLayer::restartChrono()
 {
-    fullStringLife = "Life: " + std::to_string(player.getLife()) +"  Level: "+std::to_string(map.getLevel());
-    fullStringTime = "Timer: "+std::to_string((int)clock.getElapsedTime().asSeconds())+"s";
+    clock.restart();
+}
 
-    lifeDisplayed.setString(fullStringLife);
-    timeDisplayed.setString(fullStringTime);
+// Mise à jour des FPS
+void HudLayer::updateFPS()
+{
+    frameCount++;
+    if (fpsClock.getElapsedTime().asSeconds() >= 1.0f) {
+        currentFPS = frameCount / fpsClock.getElapsedTime().asSeconds();
+        frameCount = 0;
+        fpsClock.restart();
+    }
+    fpsDisplayed.setString("FPS: " + std::to_string((int)currentFPS));
+}
+
+void HudLayer::draw(sf::RenderWindow& window, Map& map, Player& player)
+{
+    // Mettre à jour les textes
+    lifeDisplayed.setString("Life: " + std::to_string(player.getLife()) +
+                            "  Level: " + std::to_string(map.getLevel()));
+
+    timeDisplayed.setString("Timer: " + std::to_string((int)clock.getElapsedTime().asSeconds()) + "s");
+
+    updateFPS();
+
+    // Dessiner tous les textes
     window.draw(lifeDisplayed);
     window.draw(timeDisplayed);
+    window.draw(fpsDisplayed);
 }

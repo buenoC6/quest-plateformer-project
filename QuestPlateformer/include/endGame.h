@@ -11,7 +11,7 @@ class EndGame
         void draw(sf::RenderWindow& window, sf::Text chrono);
         void MoveUp();
         void MoveDown();
-        void update(sf::Event& event, bool& flagInGame, sf::RenderWindow& window,bool& flagEndGame);
+        void update(const sf::Event& event, bool& flagInGame, sf::RenderWindow& window, bool& flagEndGame);
 
     protected:
 

@@ -16,7 +16,9 @@ file(GLOB_RECURSE SOURCES
 )
 
 # Créer l'exécutable
-add_executable(${PROJECT_NAME} ${SOURCES})
+add_executable(${PROJECT_NAME} ${SOURCES}
+        src/Game.cpp
+        include/Game.h)
 
 # Définir le chemin vers SFML
 set(SFML_DIR "C:/Users/Alexi/Documents/SFML-2.5.1/lib/cmake/SFML")
